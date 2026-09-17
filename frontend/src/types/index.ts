@@ -91,3 +91,19 @@ export interface ReportRow {
   reimbursed_total: string;
   reimbursed_count: number;
 }
+
+export interface Notification {
+  id: number;
+  expense_id: number;
+  expense_title: string;
+  event_type: string;
+  message: string;
+  read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsResponse {
+  notifications: Notification[];
+  unread_count: number;
+  meta: PaginationMeta; // reuse whatever pagination type expenses.ts already defines
+}

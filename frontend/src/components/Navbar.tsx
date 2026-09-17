@@ -1,6 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import NotificationBell from "./NotificationBell";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -38,6 +39,7 @@ export default function Navbar() {
         <span className="navbar-user-name">
           {user.name} <span className="role-tag">{user.role}</span>
         </span>
+        <NotificationBell />
         <button className="btn btn-ghost" onClick={handleLogout}>
           Log out
         </button>
