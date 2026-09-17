@@ -42,6 +42,16 @@ Rails.application.routes.draw do
         end
       end
 
+      resources :notifications, only: %i[index] do
+        collection do
+          get   :unread_count
+          patch :mark_all_as_read
+        end
+        member do
+          patch :mark_as_read
+        end
+      end
+
       # Reports
       get 'reports/summary', to: 'reports#summary'
     end
