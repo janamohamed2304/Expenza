@@ -108,7 +108,7 @@ erDiagram
 | notifications | `user_id, read_at` | a user's unread notifications |
 
 Indexes are added only to enforce uniqueness or to support an expected query
-pattern; filterable columns are not indexed automatically.
+pattern; filterable columns are also indexed as problem requirements.
 
 ## Constraints enforced in the database
 
