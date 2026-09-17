@@ -1,5 +1,6 @@
 class Expense < ApplicationRecord
   MAX_AMOUNT        = 100_000
+  MAX_BACKDATE_DAYS = 90
 
   TRANSITIONS = {
     'draft'      => %w[submitted],
@@ -39,11 +40,11 @@ class Expense < ApplicationRecord
   validate :category_must_be_active, on: :create
   validate :category_must_be_active_if_changed, on: :update
 
-  ## soft deletion 
+  # Soft deletion
   scope :kept,    -> { where(deleted_at: nil) }
   scope :deleted, -> { where.not(deleted_at: nil) }
 
-  # filtering 
+  # Filtering
   scope :with_status,   ->(status) { where(status: status) if status.present? }
   scope :with_category, ->(id)     { where(category_id: id) if id.present? }
   scope :spent_from,    ->(date)   { where(spent_on: date..) if date.present? }
@@ -88,6 +89,25 @@ class Expense < ApplicationRecord
     TRANSITIONS.fetch(status, []).include?(next_state.to_s)
   end
 
+  # Who is allowed to approve/reject THIS expense.
+  # An employee's expense is reviewed by their team's manager.
+  # A manager's or admin's own expense is reviewed by any other admin.
+  # Nobody can review their own expense.
+  def eligible_reviewer?(actor)
+    return false if actor.id == user_id
+
+    case user.role
+    when 'employee'
+      actor.manager? &&
+        user.team_id.present? &&
+        user.team.manager_id == actor.id
+    when 'manager', 'admin'
+      actor.admin?
+    else
+      false
+    end
+  end
+
   private
 
   def spent_on_not_in_future
@@ -106,5 +126,27 @@ class Expense < ApplicationRecord
     return if category.blank? || !category_id_changed?
 
     errors.add(:category, 'is not active') unless category.active?
+  end
+
+
+  def self.review_queue_for(user)
+    base = awaiting_review
+
+    if user.admin?
+      owner_ids = User.where(role: %i[manager admin])
+                      .where.not(id: user.id)
+                      .select(:id)
+
+      base.where(user_id: owner_ids)
+    elsif user.manager?
+      managed_team_ids = user.managed_teams.select(:id)
+      owner_ids = User.where(team_id: managed_team_ids)
+                      .where.not(id: user.id)
+                      .select(:id)
+
+      base.where(user_id: owner_ids)
+    else
+      none
+    end
   end
 end
