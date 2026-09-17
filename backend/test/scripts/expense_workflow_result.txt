@@ -1,0 +1,156 @@
+== Logging in as every demo role ==
+
+====================================================================
+SCENARIO 1: employee expense, over auto-approve limit -> needs review
+====================================================================
+Created draft #37 (Eman, Meals, $75 — over the $50 auto-approve limit)
+-> submit as owner (Eman)
+"submitted"
+-> unrelated employee (Sara, different team) tries to approve -> expect 403
+404
+-> wrong manager (Karim, manages Sales not Engineering) tries to approve -> expect 403
+404
+-> correct manager (Mona, manages Eman's team) approves -> expect approved
+"approved"
+-> manager tries to reimburse (not admin) -> expect 403
+403
+-> admin reimburses -> expect reimbursed
+"reimbursed"
+"PAY-TEST-001"
+-> try to reimburse again -> expect 422 (already reimbursed, not approved)
+422
+
+====================================================================
+SCENARIO 2: small expense, within auto-approve limit
+====================================================================
+Created draft #38 (Youssef, Meals, $20 — under the $50 limit)
+-> submit -> expect immediate auto-approval, no manager action needed
+"approved"
+"auto_approve"
+"system"
+
+====================================================================
+SCENARIO 3: manager's own expense -> reviewed by admin, not by the manager
+====================================================================
+Created + submitted #39 (Mona's own expense)
+-> Mona tries to approve her own expense -> expect 403
+403
+-> another manager (Karim) tries to approve -> expect 403 (not admin)
+404
+-> admin approves -> expect approved
+"approved"
+
+====================================================================
+SCENARIO 4: admin's own expense -> reviewed by a DIFFERENT admin
+====================================================================
+Created + submitted #40 (admin's own expense)
+-> same admin tries to approve their own expense -> expect 403
+403
+-> a different admin approves -> expect approved
+"approved"
+
+====================================================================
+SCENARIO 5: rejection requires a comment, then reopen -> resubmit
+====================================================================
+Created + submitted #41
+-> manager rejects WITHOUT a comment -> expect 422
+{
+  "error": "A comment is required to reject an expense",
+  "errors": [
+    "A comment is required to reject an expense"
+  ]
+}
+-> manager rejects WITH a comment -> expect rejected
+"rejected"
+-> someone else (not the owner) tries to reopen -> expect 403
+403
+-> owner reopens -> expect draft
+"draft"
+
+====================================================================
+SCENARIO 6: draft editing, deletion, and visibility
+====================================================================
+-> owner edits the reopened draft
+"Noise headphones (with receipt attached)"
+-> owner deletes the draft -> expect 204
+204
+-> deleted expense no longer appears in the owner's index
+0
+(expect 0 above)
+
+====================================================================
+SCENARIO 7: review queues per role
+====================================================================
+-> Mona's review queue (should include only her Engineering/Operations team's submitted expenses)
+{
+  "id": 2,
+  "title": "Standing desk converter",
+  "status": "submitted",
+  "user": {
+    "id": 5,
+    "name": "Eman Employee"
+  }
+}
+{
+  "id": 8,
+  "title": "Warehouse site visit",
+  "status": "submitted",
+  "user": {
+    "id": 8,
+    "name": "Nadia Employee"
+  }
+}
+{
+  "id": 27,
+  "title": "Team lunch",
+  "status": "submitted",
+  "user": {
+    "id": 5,
+    "name": "Eman Employee"
+  }
+}
+{
+  "id": 22,
+  "title": "Team lunch",
+  "status": "submitted",
+  "user": {
+    "id": 5,
+    "name": "Eman Employee"
+  }
+}
+{
+  "id": 31,
+  "title": "Noise headphones",
+  "status": "submitted",
+  "user": {
+    "id": 5,
+    "name": "Eman Employee"
+  }
+}
+-> Admin's review queue (should include manager/admin owners only)
+{
+  "id": 9,
+  "title": "Rails conference ticket",
+  "status": "submitted",
+  "user": {
+    "id": 3,
+    "name": "Mona Manager"
+  }
+}
+{
+  "id": 29,
+  "title": "Conference ticket",
+  "status": "submitted",
+  "user": {
+    "id": 3,
+    "name": "Mona Manager"
+  }
+}
+
+====================================================================
+SCENARIO 8: cross-team visibility isolation
+====================================================================
+-> Sara (Sales) tries to view Eman's expense directly by id -> expect 404 (not 403 — no leakage)
+404
+
+All scenarios complete.
