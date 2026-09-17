@@ -26,7 +26,7 @@ function ReimbursementSection() {
   const load = () => {
     setLoading(true);
     setError(null);
-    listExpenses({ status: "approved", page, per_page: 10, sort_by: "spent_on", sort_dir: "asc" })
+    listExpenses({ status: "approved", scope: "all", page, per_page: 10, sort_by: "spent_on", sort_dir: "asc" })
       .then((res) => {
         setExpenses(res.expenses);
         setMeta(res.meta);

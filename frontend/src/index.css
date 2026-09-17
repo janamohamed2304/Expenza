@@ -437,3 +437,16 @@ code {
   color: var(--danger);
   border: 1px solid #e5bdb3;
 }
+
+.notification-bell { position: relative; }
+.notification-bell__trigger { position: relative; background: none; border: none; font-size: 1.25rem; cursor: pointer; }
+.notification-bell__badge { position: absolute; top: -4px; right: -4px; background: #d33; color: #fff; border-radius: 999px; font-size: 0.7rem; padding: 1px 5px; }
+.notification-bell__dropdown { position: absolute; right: 0; top: 100%; width: 320px; max-height: 400px; overflow-y: auto; background: #fff; border: 1px solid #ccc; box-shadow: 0 2px 8px rgba(0,0,0,0.15); z-index: 20; }
+.notification-bell__header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid #eee; }
+.notification-bell__list { list-style: none; margin: 0; padding: 0; }
+.notification-bell__list li { border-bottom: 1px solid #f0f0f0; }
+.notification-bell__list li a { display: block; padding: 8px 12px; text-decoration: none; color: inherit; }
+.notification-bell__item--unread { background: #f5f8ff; }
+.notification-bell__message { margin: 0 0 4px; font-size: 0.9rem; }
+.notification-bell__time { font-size: 0.75rem; color: #888; }
+.notification-bell__empty { padding: 12px; color: #888; font-size: 0.9rem; }
