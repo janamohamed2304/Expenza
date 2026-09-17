@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_09_16_212416) do
+ActiveRecord::Schema[8.1].define(version: 2026_09_17_025741) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -71,6 +71,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_16_212416) do
     t.index ["user_id"], name: "index_notifications_on_user_id"
   end
 
+  create_table "refresh_tokens", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.datetime "expires_at", null: false
+    t.bigint "replaced_by_id"
+    t.datetime "revoked_at"
+    t.string "token_digest", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.index ["replaced_by_id"], name: "index_refresh_tokens_on_replaced_by_id"
+    t.index ["token_digest"], name: "index_refresh_tokens_on_token_digest", unique: true
+    t.index ["user_id"], name: "index_refresh_tokens_on_user_id"
+  end
+
+  create_table "revoked_tokens", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.datetime "expires_at", null: false
+    t.string "jti", null: false
+    t.datetime "updated_at", null: false
+    t.index ["jti"], name: "index_revoked_tokens_on_jti", unique: true
+  end
+
   create_table "teams", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.bigint "manager_id", null: false
@@ -99,6 +120,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_16_212416) do
   add_foreign_key "expenses", "users"
   add_foreign_key "notifications", "expenses"
   add_foreign_key "notifications", "users"
+  add_foreign_key "refresh_tokens", "refresh_tokens", column: "replaced_by_id"
+  add_foreign_key "refresh_tokens", "users"
   add_foreign_key "teams", "users", column: "manager_id"
   add_foreign_key "users", "teams"
 end
