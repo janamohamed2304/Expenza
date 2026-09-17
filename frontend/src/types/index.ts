@@ -81,6 +81,7 @@ export interface ExpenseFilters {
   sort_dir?: "asc" | "desc";
   page?: number;
   per_page?: number;
+  scope?: "mine" | "all";
 }
 
 export interface ReportRow {
