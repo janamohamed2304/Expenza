@@ -14,15 +14,6 @@ Rails.application.routes.draw do
       get 'smoke_test/manager_or_admin', to: 'smoke_test#manager_or_admin'
       get 'smoke_test/admin_only',       to: 'smoke_test#admin_only'
 
-      # Users
-      resources :users, only: [:index, :create, :update]
-
-      # Teams
-      resources :teams
-
-      # Categories
-      resources :categories
-
       # Expenses
       resources :expenses do
         member do
@@ -35,6 +26,19 @@ Rails.application.routes.draw do
 
         collection do
           get :review_queue
+        end
+      end
+
+      # Categories
+      resources :categories, only: %i[index create update]
+
+      # Teams
+      resources :teams, only: %i[index create update]
+
+      # Users
+      resources :users, only: %i[index create update] do
+        member do
+          patch :deactivate
         end
       end
 
