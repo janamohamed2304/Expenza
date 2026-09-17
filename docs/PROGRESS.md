@@ -1,9 +1,9 @@
 # ExpenseFlow
 
-Team Expense Reimbursement Platform 
+Team Expense Reimbursement Platform — Full-Stack Take-Home Assessment (Intern & Junior Software Engineer, TrianglZ).
 
 This README tracks the actual state of the project as it's being built, so it can be dropped into
-project knowledge and picked up again later without re-explaining context.
+Claude memory / project knowledge and picked up again later without re-explaining context.
 
 ---
 
@@ -42,6 +42,9 @@ feature/*  → one branch per functional slice
 - `feature/frontend-core` — the full React/TypeScript UI wired against every endpoint above:
   login, my expenses, expense form, expense detail with history/actions, review queue, and the
   admin screen (reimbursement + report) (§15).
+- `feature/notifications` — the read side of the `notifications` table (which existed since
+  `feature/db-schema` but had no controller, route, or frontend until now): list, unread count,
+  mark-one-read, mark-all-read, plus a bell icon in the navbar (§16).
 
 **Not started yet:**
 - `docs/API.md` (or an OpenAPI file) — endpoints work and are curl-tested, but not written up.
@@ -192,8 +195,8 @@ about. A restart, not just saving the file, is what makes new classes visible.
 
 Gems required for this layer:
 ```ruby
-gem 'bcrypt', '~> 3.1.7'   
-gem 'kaminari'             
+gem 'bcrypt', '~> 3.1.7'   # has_secure_password
+gem 'kaminari'             # pagination
 ```
 
 ### 4.1 Tables, in migration order
@@ -495,7 +498,8 @@ class Expense < ApplicationRecord
   belongs_to :user
   belongs_to :category
 
-
+  # Never cascaded: expenses are soft-deleted, so this association is a
+  # guard against an accidental destroy, not a normal code path.
   has_many :expense_events,
            -> { order(created_at: :asc) },
            dependent: :restrict_with_error
@@ -513,10 +517,11 @@ class Expense < ApplicationRecord
   validate :category_must_be_active, on: :create
   validate :category_must_be_active_if_changed, on: :update
 
+  # Soft deletion
   scope :kept,    -> { where(deleted_at: nil) }
   scope :deleted, -> { where.not(deleted_at: nil) }
 
-
+  # Filtering
   scope :with_status,   ->(status) { where(status: status) if status.present? }
   scope :with_category, ->(id)     { where(category_id: id) if id.present? }
   scope :spent_from,    ->(date)   { where(spent_on: date..) if date.present? }
@@ -524,6 +529,8 @@ class Expense < ApplicationRecord
 
   scope :awaiting_review, -> { kept.where(status: :submitted) }
 
+  # Visibility already excludes deleted expenses, so no caller has to
+  # remember to chain .kept.
   def self.visible_to(user)
     base = kept
     return base if user.admin?
@@ -545,7 +552,8 @@ class Expense < ApplicationRecord
     !deleted? && draft? && user_id == actor.id
   end
 
-
+  # A draft can always be deleted by its owner, whether or not it
+  # carries history from a previous review cycle.
   def deletable_by?(actor)
     editable_by?(actor)
   end
@@ -555,7 +563,10 @@ class Expense < ApplicationRecord
     TRANSITIONS.fetch(status, []).include?(next_state.to_s)
   end
 
-
+  # Who is allowed to approve/reject THIS expense, per §2/§3.2 of the spec:
+  # an employee's expense is reviewed by their team's manager; a manager's
+  # or admin's own expense is reviewed by any other admin. Nobody reviews
+  # their own expense.
   def eligible_reviewer?(actor)
     return false if actor.id == user_id
 
@@ -571,7 +582,8 @@ class Expense < ApplicationRecord
     end
   end
 
-
+  # SQL-level equivalent of eligible_reviewer?, used for the review queue so
+  # we don't load every submitted expense into Ruby just to filter it.
   def self.review_queue_for(user)
     base = awaiting_review
 
@@ -812,6 +824,13 @@ draft → submitted → approved → reimbursed
   isn't cluttered with buttons that would always fail; the backend's `eligible_reviewer?` and
   `require_role!` checks are the actual authority, and a denied action surfaces the server's
   error message inline rather than failing silently.
+- **Notifications are polled, not pushed** (§16): a 30-second interval on the unread count plus a
+  refresh when the bell dropdown opens, rather than ActionCable/websockets — there was no
+  real-time layer anywhere else in the stack, so this stays consistent with what's already built
+  instead of introducing a new dependency for one feature.
+- **Notification reads are scoped strictly through `current_user.notifications`**, the same
+  no-leakage pattern as `Expense.visible_to` (§9's earlier bullet, §13.8) — a notification ID
+  belonging to someone else is a `404` via `RecordNotFound`, never reachable.
 
 ## 10. Known limitations at this stage
 
@@ -830,16 +849,20 @@ draft → submitted → approved → reimbursed
 - Bonus items not done: two-level approval, CSV export of the report. (TypeScript on the
   frontend — the other listed bonus — is already satisfied; the frontend was built in TS from
   the start.)
+- Notifications have no real-time delivery (§16) — polling only. A "with more time" addition
+  would be ActionCable so the bell updates instantly instead of on the next poll tick.
 
 ## 11. Next up
 
-With `feature/teams-categories` and `feature/frontend-core` both complete and manually tested end
-to end (§15.6), every functional requirement in the spec (§3) has a working backend endpoint and,
-where the spec calls for a screen, a working frontend page. What's left before final submission:
+With `feature/teams-categories`, `feature/frontend-core`, and `feature/notifications` all
+complete, every functional requirement in the spec (§3) has a working backend endpoint and, where
+the spec calls for a screen, a working frontend page — including the in-app notifications the
+spec asked for ("Real email is not required; an in-app notification record is enough," §3.5).
+What's left before final submission:
 
-1. `docs/API.md` (or an OpenAPI file) documenting every endpoint.
-2. Automated backend tests (RSpec) covering at minimum the workflow services (§13) and the new
-   admin/report endpoints (§14) — currently only curl/manual-tested.
+1. `docs/API.md` (or an OpenAPI file) documenting every endpoint, including `/notifications/*`.
+2. Automated backend tests (RSpec) covering at minimum the workflow services (§13), the admin/
+   report endpoints (§14), and the notifications controller (§16) — currently only curl/manual-tested.
 3. Optional, time-permitting: the two remaining bonus items (two-level approval, CSV export).
 
 ---
@@ -849,7 +872,7 @@ where the spec calls for a screen, a working frontend page. What's left before f
 ### 12.1 Migrations (as actually run, in order)
 
 ```ruby
-
+# db/migrate/..._create_refresh_tokens.rb
 class CreateRefreshTokens < ActiveRecord::Migration[8.1]
   def change
     create_table :refresh_tokens do |t|
@@ -860,7 +883,7 @@ end
 ```
 
 ```ruby
-
+# db/migrate/..._create_revoked_tokens.rb
 class CreateRevokedTokens < ActiveRecord::Migration[8.1]
   def change
     create_table :revoked_tokens do |t|
@@ -877,7 +900,7 @@ end
 ```
 
 ```ruby
-
+# db/migrate/..._add_fields_to_refresh_tokens.rb
 class AddFieldsToRefreshTokens < ActiveRecord::Migration[8.1]
   def change
     add_reference :refresh_tokens, :user, null: false, foreign_key: true
@@ -894,7 +917,10 @@ end
 ```
 
 ```ruby
-
+# db/migrate/..._add_fields_to_revoked_tokens.rb
+#
+# Left as a deliberate no-op: CreateRevokedTokens already carries jti/expires_at
+# and both indexes (see above), so this migration has nothing left to add.
 class AddFieldsToRevokedTokens < ActiveRecord::Migration[8.1]
   def change
   end
@@ -904,7 +930,7 @@ end
 ### 12.2 Gemfile
 
 ```ruby
-gem 'bcrypt', '~> 3.1.7'   
+gem 'bcrypt', '~> 3.1.7'   # has_secure_password
 gem 'jwt'
 gem 'rack-cors'
 ```
@@ -923,6 +949,7 @@ class JsonWebToken
       ENV.fetch('JWT_SECRET', 'expenseflow-dev-secret-change-me')
   end
 
+  # Returns [token, jti, exp]
   def self.encode(user_id:)
     jti = SecureRandom.uuid
     exp = TTL.from_now.to_i
@@ -933,6 +960,7 @@ class JsonWebToken
     [token, jti, Time.at(exp)]
   end
 
+  # Returns a HashWithIndifferentAccess payload, or raises DecodeError
   def self.decode(token)
     decoded = JWT.decode(token, secret, true, algorithm: ALGORITHM).first
     ActiveSupport::HashWithIndifferentAccess.new(decoded)
@@ -960,7 +988,7 @@ class RefreshToken < ApplicationRecord
     Digest::SHA256.hexdigest(raw)
   end
 
-
+  # Returns [raw_token_to_send_to_client, persisted_record]
   def self.issue!(user:)
     raw = SecureRandom.hex(32)
     record = create!(user: user, token_digest: digest(raw), expires_at: TTL.from_now)
@@ -975,6 +1003,7 @@ class RefreshToken < ApplicationRecord
     expires_at <= Time.current
   end
 
+  # Rotation: this token is retired, a new one takes its place.
   def rotate!
     raw, new_token = self.class.issue!(user: user)
     update!(revoked_at: Time.current, replaced_by: new_token)
@@ -1136,8 +1165,10 @@ module Api
 
       skip_before_action :authenticate_user!, only: %i[login refresh]
 
+      # POST /api/v1/auth/login
       def login
-
+        # find_by takes ONE conditions argument — not a SQL string + bind value.
+        # Emails are already normalized to lowercase on save (User#normalize_email).
         user = User.find_by(email: params[:email].to_s.downcase.strip)
 
         unless user&.authenticate(params[:password])
@@ -1151,6 +1182,9 @@ module Api
         issue_session(user)
       end
 
+      # POST /api/v1/auth/refresh
+      # Reads the refresh token from the httpOnly cookie (sent automatically
+      # by the browser); the client never has direct access to its value.
       def refresh
         raw = cookies[REFRESH_COOKIE]
         return invalid_refresh! if raw.blank?
@@ -1177,7 +1211,7 @@ module Api
         render json: { access_token: access_token, expires_at: expires_at.iso8601 }, status: :ok
       end
 
-
+      # DELETE /api/v1/auth/logout
       def logout
         payload = JsonWebToken.decode(bearer_token)
 
@@ -1320,7 +1354,7 @@ access token's next request and their ability to mint a new one via refresh.
 
 ---
 
-## 13. `feature/expenses-workflow` — completed
+## 13. `feature/expenses-core` — completed
 
 The full expense workflow: create/edit/delete drafts, submit, approve, reject, reopen, reimburse,
 review queues, listing with filters/sort/pagination, and full authorization for every role
@@ -1838,12 +1872,13 @@ module Api
         respond_to_result(result)
       end
 
+      # PATCH /api/v1/expenses/:id/reopen
       def reopen
         result = Expenses::Reopen.new(expense: @expense, actor: current_user).call
         respond_to_result(result)
       end
 
- 
+      # PATCH /api/v1/expenses/:id/reimburse
       def reimburse
         result = Expenses::Reimburse.new(
           expense: @expense, actor: current_user, payment_reference: params[:payment_reference]
@@ -1852,6 +1887,7 @@ module Api
       end
 
       private
+
 
       def set_expense
         @expense = Expense.visible_to(current_user).find(params[:id])
@@ -2169,11 +2205,13 @@ module Api
       before_action(only: %i[create update]) { require_role!(:admin) }
       before_action :set_category, only: %i[update]
 
+
       def index
         categories = Category.order(:name)
         render json: categories.map { |c| CategorySerializer.new(c).as_json }
       end
 
+      # POST /api/v1/categories
       def create
         category = Category.new(category_params_for_create)
 
@@ -2221,13 +2259,15 @@ module Api
       before_action { require_role!(:admin) }
       before_action :set_team, only: %i[update]
 
-
+      # GET /api/v1/teams
       def index
         teams = Team.includes(:manager).order(:name)
         render json: teams.map { |t| TeamSerializer.new(t).as_json }
       end
 
-
+      # POST /api/v1/teams
+      # Model validations enforce: unique name (case-insensitive), manager
+      # must have the manager role, manager must be active (Team, §5).
       def create
         team = Team.new(team_params)
 
@@ -2238,6 +2278,7 @@ module Api
         end
       end
 
+      # PATCH /api/v1/teams/:id
       def update
         if @team.update(team_params)
           render json: TeamSerializer.new(@team).as_json
@@ -2269,10 +2310,12 @@ module Api
       before_action(only: %i[index create update deactivate]) { require_role!(:admin) }
       before_action :set_user, only: %i[update deactivate]
 
+      # GET /api/v1/me
       def me
         render json: UserSerializer.new(current_user).as_json, status: :ok
       end
 
+      # GET /api/v1/users
       def index
         users = User.order(:name)
         render json: users.map { |u| UserSerializer.new(u).as_json }
@@ -2327,6 +2370,20 @@ module Api
     class ReportsController < ApplicationController
       before_action { require_role!(:admin) }
 
+      # GET /api/v1/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD
+      #
+      # Per spec §3.7: "for a given date range, the total amount and number
+      # of approved and reimbursed expenses per category per month." Grouped
+      # by category and the month of `spent_on` (not `submitted_at` — this is
+      # a spending report, not a workflow-throughput report). Defaults to the
+      # trailing 90 days if no range is given. Soft-deleted expenses are
+      # excluded via Expense.kept, same as everywhere else.
+      #
+      # "Approved" here means currently-approved (not yet reimbursed) and
+      # "reimbursed" means currently-reimbursed — an expense that moved
+      # approved -> reimbursed only counts once, under reimbursed, since it's
+      # no longer in the approved state. This intentionally does NOT include
+      # rejected or draft/submitted expenses, per the spec's wording.
       def summary
         from = safe_date(params[:from]) || 90.days.ago.to_date
         to   = safe_date(params[:to])   || Date.current
@@ -2514,7 +2571,7 @@ end
 
 ---
 
-## 15. `feature/frontend-integration` — completed
+## 15. `feature/frontend-core` — completed
 
 The full React + TypeScript UI (Vite), wired against every backend endpoint above: login, my
 expenses, expense form, expense detail (fields + history + role-appropriate actions), review
@@ -2627,3 +2684,341 @@ list of commands.
 - No admin screens for user/team/category management were built in the frontend, since spec §3.3
   explicitly says administration is API-only and no admin management screens are required; those
   endpoints (§14) are exercised via curl instead.
+
+---
+
+## 16. `feature/notifications` — completed
+
+The `notifications` table, model, and `unread`/`recent` scopes existed since `feature/db-schema`
+(§4/§5) and every workflow service (§13.3–§13.6) already writes a `Notification` on every state
+change — but nothing read them back. This branch adds the read side: a controller, routes, and
+the frontend bell icon, following the same serializer/controller shape as categories (§14.1) and
+the same no-leakage scoping as `Expense.visible_to` (§9, §13.8).
+
+### 16.1 `app/serializers/notification_serializer.rb`
+
+```ruby
+class NotificationSerializer
+  def initialize(notification)
+    @notification = notification
+  end
+
+  def as_json(*)
+    {
+      id: notification.id,
+      expense_id: notification.expense_id,
+      expense_title: notification.expense.title,
+      event_type: notification.event_type,
+      message: notification.message,
+      read: notification.read?,
+      created_at: notification.created_at.iso8601
+    }
+  end
+
+  private
+
+  attr_reader :notification
+end
+```
+
+### 16.2 `app/controllers/api/v1/notifications_controller.rb`
+
+```ruby
+module Api
+  module V1
+    class NotificationsController < ApplicationController
+      before_action :set_notification, only: %i[mark_as_read]
+
+      # GET /api/v1/notifications
+      def index
+        notifications = current_user.notifications
+                                     .includes(:expense)
+                                     .recent
+                                     .page(params[:page])
+                                     .per(params[:per_page] || 20)
+
+        render json: {
+          notifications: notifications.map { |n| NotificationSerializer.new(n).as_json },
+          unread_count: current_user.notifications.unread.count,
+          meta: pagination_meta(notifications)
+        }
+      end
+
+      # GET /api/v1/notifications/unread_count
+      def unread_count
+        render json: { unread_count: current_user.notifications.unread.count }
+      end
+
+      # PATCH /api/v1/notifications/:id/mark_as_read
+      def mark_as_read
+        @notification.mark_as_read!
+        render json: NotificationSerializer.new(@notification).as_json
+      end
+
+      # PATCH /api/v1/notifications/mark_all_as_read
+      def mark_all_as_read
+        current_user.notifications.unread.update_all(read_at: Time.current)
+        render json: { unread_count: 0 }
+      end
+
+      private
+
+      def set_notification
+        @notification = current_user.notifications.find(params[:id])
+      end
+
+      def pagination_meta(paginated)
+        {
+          current_page: paginated.current_page,
+          total_pages: paginated.total_pages,
+          total_count: paginated.total_count,
+          per_page: paginated.limit_value
+        }
+      end
+    end
+  end
+end
+```
+
+### 16.3 Routes — added inside `namespace :v1` in `config/routes.rb`
+
+```ruby
+resources :notifications, only: %i[index] do
+  collection do
+    get   :unread_count
+    patch :mark_all_as_read
+  end
+  member do
+    patch :mark_as_read
+  end
+end
+```
+
+No new migration — `notifications` was already finalized in `feature/db-schema` (§4.2). Same
+Zeitwerk rule as §13.9/§14.8: `notifications_controller.rb` and `notification_serializer.rb` are
+new files in existing namespace directories, added while the backend container was already
+running — `docker compose restart backend` was required before either was picked up.
+
+### 16.4 Endpoint summary
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/api/v1/notifications` | any authenticated user | Own notifications only, newest first, paginated. Includes `unread_count`. |
+| GET | `/api/v1/notifications/unread_count` | any authenticated user | Lightweight — used for the 30s poll. |
+| PATCH | `/api/v1/notifications/:id/mark_as_read` | owner only | `404` for any notification not belonging to the current user. |
+| PATCH | `/api/v1/notifications/mark_all_as_read` | any authenticated user | Bulk-clears the current user's unread notifications. |
+
+### 16.5 Frontend — `src/types/index.ts` additions
+
+```ts
+export interface Notification {
+  id: number;
+  expense_id: number;
+  expense_title: string;
+  event_type: string;
+  message: string;
+  read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsResponse {
+  notifications: Notification[];
+  unread_count: number;
+  meta: PaginationMeta; // reuses the same pagination type as expenses.ts
+}
+```
+
+### 16.6 Frontend — `src/api/notifications.ts`
+
+```ts
+import { client } from './client';
+import type { Notification, NotificationsResponse } from '../types';
+
+export const getNotifications = async (
+  page = 1,
+  perPage = 20
+): Promise<NotificationsResponse> => {
+  const { data } = await client.get<NotificationsResponse>('/notifications', {
+    params: { page, per_page: perPage },
+  });
+  return data;
+};
+
+export const getUnreadCount = async (): Promise<number> => {
+  const { data } = await client.get<{ unread_count: number }>('/notifications/unread_count');
+  return data.unread_count;
+};
+
+export const markAsRead = async (id: number): Promise<Notification> => {
+  const { data } = await client.patch<Notification>(`/notifications/${id}/mark_as_read`);
+  return data;
+};
+
+export const markAllAsRead = async (): Promise<void> => {
+  await client.patch('/notifications/mark_all_as_read');
+};
+```
+
+### 16.7 Frontend — `src/components/NotificationBell.tsx`
+
+```tsx
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { getNotifications, getUnreadCount, markAsRead, markAllAsRead } from '../api/notifications';
+import type { Notification } from '../types';
+
+const POLL_INTERVAL_MS = 30_000;
+
+export default function NotificationBell() {
+  const [open, setOpen] = useState(false);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const refreshUnreadCount = useCallback(async () => {
+    try {
+      setUnreadCount(await getUnreadCount());
+    } catch {
+      // silent — a failed poll shouldn't disrupt the UI
+    }
+  }, []);
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await getNotifications();
+      setNotifications(res.notifications);
+      setUnreadCount(res.unread_count);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshUnreadCount();
+    const interval = setInterval(refreshUnreadCount, POLL_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [refreshUnreadCount]);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const toggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) loadNotifications();
+  };
+
+  const handleMarkAsRead = async (n: Notification) => {
+    if (n.read) return;
+    setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+    setUnreadCount((c) => Math.max(0, c - 1));
+    try {
+      await markAsRead(n.id);
+    } catch {
+      loadNotifications(); // reconcile with server on failure
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadCount(0);
+    try {
+      await markAllAsRead();
+    } catch {
+      loadNotifications();
+    }
+  };
+
+  return (
+    <div className="notification-bell" ref={containerRef}>
+      <button onClick={toggleOpen} className="notification-bell__trigger" aria-label="Notifications">
+        🔔
+        {unreadCount > 0 && <span className="notification-bell__badge">{unreadCount}</span>}
+      </button>
+
+      {open && (
+        <div className="notification-bell__dropdown">
+          <div className="notification-bell__header">
+            <strong>Notifications</strong>
+            {unreadCount > 0 && (
+              <button onClick={handleMarkAllAsRead} className="link-button">
+                Mark all as read
+              </button>
+            )}
+          </div>
+
+          {loading && <p className="notification-bell__empty">Loading…</p>}
+          {!loading && notifications.length === 0 && (
+            <p className="notification-bell__empty">No notifications yet.</p>
+          )}
+
+          <ul className="notification-bell__list">
+            {notifications.map((n) => (
+              <li key={n.id} className={n.read ? '' : 'notification-bell__item--unread'}>
+                <Link
+                  to={`/expenses/${n.expense_id}`}
+                  onClick={() => {
+                    handleMarkAsRead(n);
+                    setOpen(false);
+                  }}
+                >
+                  <p className="notification-bell__message">{n.message}</p>
+                  <span className="notification-bell__time">
+                    {new Date(n.created_at).toLocaleString()}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+### 16.8 Wired into `src/components/Navbar.tsx`
+
+```tsx
+import NotificationBell from './NotificationBell';
+
+<NotificationBell />
+```
+
+### 16.9 `src/index.css` additions
+
+```css
+.notification-bell { position: relative; }
+.notification-bell__trigger { position: relative; background: none; border: none; font-size: 1.25rem; cursor: pointer; }
+.notification-bell__badge { position: absolute; top: -4px; right: -4px; background: #d33; color: #fff; border-radius: 999px; font-size: 0.7rem; padding: 1px 5px; }
+.notification-bell__dropdown { position: absolute; right: 0; top: 100%; width: 320px; max-height: 400px; overflow-y: auto; background: #fff; border: 1px solid #ccc; box-shadow: 0 2px 8px rgba(0,0,0,0.15); z-index: 20; }
+.notification-bell__header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid #eee; }
+.notification-bell__list { list-style: none; margin: 0; padding: 0; }
+.notification-bell__list li { border-bottom: 1px solid #f0f0f0; }
+.notification-bell__list li a { display: block; padding: 8px 12px; text-decoration: none; color: inherit; }
+.notification-bell__item--unread { background: #f5f8ff; }
+.notification-bell__message { margin: 0 0 4px; font-size: 0.9rem; }
+.notification-bell__time { font-size: 0.75rem; color: #888; }
+.notification-bell__empty { padding: 12px; color: #888; font-size: 0.9rem; }
+```
+
+### 16.10 Notes / assumptions
+
+- **Polling, not websockets** — 30s interval for the unread count, refreshed again when the
+  dropdown opens. There's no ActionCable/websocket layer anywhere else in the stack, so this
+  stays consistent with what's already built rather than introducing a new dependency for one
+  feature.
+- **Scoped strictly to `current_user.notifications`** everywhere — mirrors the `visible_to`
+  no-leakage pattern from §13.8/§9, so no cross-user notification IDs are ever reachable.
+- This only adds the *read* path. Notification *creation* was already correct — it's handled
+  inside the existing workflow services (§13.3–§13.6) and wasn't touched here.
+- Not yet covered by automated tests, consistent with the rest of the project (§10).

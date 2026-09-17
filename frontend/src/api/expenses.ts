@@ -11,6 +11,7 @@ export interface ExpenseDraftPayload {
 
 function toParams(filters: ExpenseFilters) {
   const params: Record<string, string | number> = {};
+  if (filters.scope) params.scope = filters.scope;
   if (filters.status) params.status = filters.status;
   if (filters.category_id) params.category_id = filters.category_id;
   if (filters.from) params.from = filters.from;

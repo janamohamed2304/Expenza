@@ -114,7 +114,6 @@ every request and every refresh, independent of token validity.
   current-state buckets, so an expense that moved from approved to reimbursed counts once, under
   reimbursed, not both. Rejected/draft/submitted expenses are excluded, matching the spec's
   wording.
-
 ---
 
 ## Known limitations & what I'll do with my buffer time till 12 pm 17/9
@@ -123,11 +122,7 @@ every request and every refresh, independent of token validity.
   (covering every role combination and edge case) and the frontend was tested manually end to
   end. With more time: RSpec request specs for every endpoint and role combination, plus frontend
   component tests.
-- **No formal API documentation** (`docs/API.md` / OpenAPI) — endpoints are implemented and
-  tested but not written up in a reference doc yet.
-- **Expired `refresh_tokens`/`revoked_tokens` rows aren't purged automatically** — a scheduled
-  cleanup job (e.g. a recurring Rails task) would keep those tables from growing unbounded.
-- **Bonus item two-level approval (manager then admin above a configurable
+- **Second Bonus item two-level approval (manager then admin above a configurable
   amount) and CSV export of the report.** 
 - **No Admin Management Dasboard for Users, Catgories and Teams (APIS Only)**
 

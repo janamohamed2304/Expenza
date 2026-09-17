@@ -5,11 +5,17 @@ module Api
 
       # GET /api/v1/expenses
       def index
-        expenses = Expense.visible_to(current_user)
-                          .with_status(params[:status])
-                          .with_category(params[:category_id])
-                          .spent_from(params[:from])
-                          .spent_until(params[:to])
+        base = if params[:scope] == "all" && current_user.admin?
+                Expense.kept
+              else
+                Expense.kept.where(user_id: current_user.id)
+              end
+
+        expenses = base
+                  .with_status(params[:status])
+                  .with_category(params[:category_id])
+                  .spent_from(params[:from])
+                  .spent_until(params[:to])
         expenses = apply_sort(expenses)
         expenses = expenses.page(params[:page]).per(params[:per_page] || 20)
 
