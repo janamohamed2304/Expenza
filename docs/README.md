@@ -21,12 +21,6 @@ automatically.
 - **Frontend:** http://localhost:5173
 - **Backend API:** http://localhost:3000/api/v1
 
-To start the database to a clean seeded state at any point:
-
-```bash
-docker compose exec backend bin/rails db:drop db:create db:migrate db:seed
-```
-
 ## Demo credentials
 
 All passwords: `Password123!`
@@ -116,7 +110,7 @@ every request and every refresh, independent of token validity.
   wording.
 ---
 
-## Known limitations & what I'll do with my buffer time till 12 pm 17/9
+## Known limitations 
 
 - **No automated test suite** — the backend was verified with a comprehensive manual curl script
   (covering every role combination and edge case) and the frontend was tested manually end to
